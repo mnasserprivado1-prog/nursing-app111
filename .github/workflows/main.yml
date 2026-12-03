@@ -1,0 +1,99 @@
+
+name: Build Maternal Platform APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - master
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download Repository
+        uses: actions/checkout@v4
+
+      - name: Extract ZIP File
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y unzip
+
+          mkdir extracted
+
+          ZIP_FILE=$(find . -maxdepth 1 -name "*.zip" | head -n 1)
+
+          if [ -z "$ZIP_FILE" ]; then
+            echo "No ZIP file found!"
+            exit 1
+          fi
+
+          unzip -q "$ZIP_FILE" -d extracted
+
+          INDEX_FILE=$(find extracted -name index.html | head -n 1)
+
+          if [ -z "$INDEX_FILE" ]; then
+            echo "index.html not found!"
+            exit 1
+          fi
+
+          WEB_DIR=$(dirname "$INDEX_FILE")
+
+          mkdir -p www
+          cp -r "$WEB_DIR"/. www/
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Prepare Capacitor
+        run: |
+          npm init -y
+          npm install @capacitor/core@^7 @capacitor/android@^7
+          npm install -D @capacitor/cli@^7 @capacitor/assets@^3
+
+          npx cap init "Maternal Platform" "com.mn.maternalplatform" --web-dir www
+
+      - name: Generate App Icon
+        run: |
+          if [ -f resources/icon.png ]; then
+            npx capacitor-assets generate --android
+          elif [ -f app-icon.png ]; then
+            mkdir -p resources
+            cp app-icon.png resources/icon.png
+            npx capacitor-assets generate --android
+          else
+            echo "Warning: App icon not found"
+          fi
+
+      - name: Create Android Project
+        run: npx cap add android
+
+      - name: Sync Android
+        run: npx cap sync android
+
+      - name: Build APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Maternal-Platform-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
